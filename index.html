@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#2F9E8F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="家务清单">
+<title>家务清单</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  :root{
+    --bg:#F3F5F7; --card:#FFFFFF; --ink:#1B2430; --muted:#7A8794;
+    --line:#E6EAEE; --accent:#2F9E8F; --accent-soft:#E6F4F1;
+    --warn:#C0563F; --warn-soft:#FBEDE9; --gold:#B98A2F;
+    --r:18px; --shadow:0 2px 10px rgba(24,39,55,.06);
+  }
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
+    font-size:16px; line-height:1.5;
+    padding-bottom:calc(96px + env(safe-area-inset-bottom));
+    overscroll-behavior-y:contain;
+  }
+  .wrap{max-width:560px;margin:0 auto;padding:0 14px}
+
+  /* 顶部 */
+  header{padding:calc(14px + env(safe-area-inset-top)) 0 8px}
+  .htop{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+  h1{font-size:23px;margin:0;letter-spacing:.5px;font-weight:700}
+  .date{font-size:12.5px;color:var(--muted);margin-top:3px}
+  .ring{position:relative;width:62px;height:62px;flex:0 0 62px}
+  .ring svg{transform:rotate(-90deg);display:block}
+  .ring .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    font-size:14px;font-weight:700;letter-spacing:-.3px}
+  .ring .num small{font-size:9px;color:var(--muted);font-weight:400;letter-spacing:0}
+
+  /* 周期 tabs */
+  .tabs{display:flex;gap:8px;overflow-x:auto;padding:10px 0 12px;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:0 0 auto;border:none;background:#fff;color:#44525F;border-radius:999px;
+    padding:9px 15px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px;
+    box-shadow:var(--shadow);transition:.18s;font-family:inherit}
+  .tab .badge{min-width:18px;height:18px;border-radius:9px;background:#EDF1F4;color:#7A8794;
+    font-size:11px;line-height:18px;text-align:center;padding:0 5px;font-weight:700}
+  .tab.on{background:var(--accent);color:#fff}
+  .tab.on .badge{background:rgba(255,255,255,.26);color:#fff}
+  .tab.done .badge{background:#DFF0EC;color:var(--accent)}
+
+  /* 期限提示 */
+  .hint{display:flex;align-items:center;gap:8px;background:var(--accent-soft);color:#1F6E63;
+    border-radius:14px;padding:10px 14px;font-size:13.5px;margin-bottom:12px}
+  .hint.warn{background:var(--warn-soft);color:#8C3B29}
+  .hint b{font-weight:700}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 7px}
+  .hint.warn .dot{background:var(--warn)}
+
+  /* 列表 */
+  .card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+  .item{display:flex;align-items:flex-start;gap:12px;padding:14px 15px;border-bottom:1px solid var(--line);
+    transition:background .15s}
+  .item:last-child{border-bottom:none}
+  .item:active{background:#FAFBFC}
+  .box{flex:0 0 26px;width:26px;height:26px;border-radius:50%;border:2px solid #C9D2DA;background:#fff;
+    display:flex;align-items:center;justify-content:center;transition:.18s;margin-top:1px}
+  .box svg{width:14px;height:14px;opacity:0;transform:scale(.5);transition:.18s}
+  .item.done .box{background:var(--accent);border-color:var(--accent)}
+  .item.done .box svg{opacity:1;transform:scale(1)}
+  .body{flex:1;min-width:0}
+  .txt{font-size:15.5px;word-break:break-word;transition:.18s}
+  .item.done .txt{color:#A7B1BB;text-decoration:line-through}
+  .meta{font-size:11.5px;color:var(--muted);margin-top:4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .tag{background:#F0F3F6;color:#66737F;border-radius:6px;padding:1px 6px;font-size:10.5px}
+  .tag.mat{background:#FBF3E2;color:var(--gold)}
+  .doneat{font-size:11px;color:#B0BAC4}
+
+  /* 底部固定 */
+  .bar{position:fixed;left:0;right:0;bottom:0;z-index:9;background:rgba(255,255,255,.94);
+    backdrop-filter:saturate(180%) blur(14px);border-top:1px solid var(--line);
+    padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
+  .barin{max-width:560px;margin:0 auto;display:flex;align-items:center;gap:12px}
+  .pbar{flex:1;height:8px;background:#E9EDF1;border-radius:99px;overflow:hidden}
+  .pfill{height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .35s ease}
+  .ptext{font-size:12.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .clear{font-size:12.5px;color:#95A1AC;background:none;border:none;font-family:inherit;padding:6px 2px}
+
+  .finish{text-align:center;padding:16px;color:var(--accent);font-size:14px;font-weight:600}
+  .empty{text-align:center;color:var(--muted);font-size:13.5px;padding:26px}
+  footer.note{text-align:center;color:#A7B1BB;font-size:11px;margin:18px 0 6px;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="htop">
+      <div>
+        <h1>家务清单</h1>
+        <div class="date" id="dateLabel"></div>
+      </div>
+      <div class="ring">
+        <svg width="62" height="62" viewBox="0 0 62 62">
+          <circle cx="31" cy="31" r="26" fill="none" stroke="#E6EBEF" stroke-width="5"/>
+          <circle id="ringFg" cx="31" cy="31" r="26" fill="none" stroke="#2F9E8F" stroke-width="5"
+                  stroke-linecap="round" stroke-dasharray="163.4" stroke-dashoffset="163.4"/>
+        </svg>
+        <div class="num"><span id="ringNum">0/0</span><small>本期</small></div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs"></nav>
+  <div id="hint"></div>
+  <div id="list" class="card"></div>
+
+  <footer class="note">数据保存在本机浏览器，换设备/清缓存会丢失<br>点圆圈或整行即可标记完成，再点一次可撤销</footer>
+</div>
+
+<div class="bar">
+  <div class="barin">
+    <div class="pbar"><div class="pfill" id="pfill"></div></div>
+    <div class="ptext" id="ptext">0 / 0</div>
+    <button class="clear" id="reset">重置</button>
+  </div>
+</div>
+
+<script>
+/* ---------------- 数据：完全对应你表里的 7 列 + 耗材块 ---------------- */
+const DATA = [
+  { id:'week', name:'周', win:'周三前', items:[
+    '清洁追觅',
+    '卫生间马桶刷洗消毒',
+    '洗手台与镜面擦拭',
+    '浴室地漏清理毛发',
+    '绿植养护',
+    '入户门外清洁'
+  ]},
+  { id:'biweek', name:'两周', win:'周三前', items:[
+    '洗地机全屋清洁，并清洁洗地机',
+    '浴室瓷砖与缝隙刷洗',
+    '厨房抹布更换',
+    '前置过滤器自动冲洗'
+  ]},
+  { id:'month', name:'月', win:'第一周工作日', items:[
+    '除浮灰：屋内及阳台',
+    '更换床单被罩',
+    '各洗衣机筒自洁',
+    '水龙头与花洒除垢',
+    '蒸烤箱内腔去油除味',
+    '全屋垃圾桶清洁'
+  ]},
+  { id:'quarter', name:'季度', win:'休息日', items:[
+    '床垫翻转与吸尘除螨',
+    '床底与家具底部除尘',
+    '抽油烟油网深洗',
+    '冰箱内部清理过期食材',
+    '各设备照片整理收纳',
+    {t:'追觅换拖布', cycle:'1~3个月'},
+    {t:'追觅换尘袋', cycle:'100天左右'},
+    {t:'石头换拖布', cycle:'3个月'}
+  ]},
+  { id:'half', name:'半年', win:'6月休息日', items:[
+    '全屋大扫除，含天花墙角',
+    '抽屉收纳整理',
+    '家庭常备药品检查更换',
+    '生活物资购买清单',
+    '空调外壳及滤网拆下清洗',
+    '沙发套拆洗',
+    '衣物、包、鞋子分类整理收纳',
+    '厨房橱柜内部彻底擦洗',
+    {t:'追觅换边刷', cycle:'3~6个月'}
+  ]},
+  { id:'year', name:'一年', win:'年前休息日', items:[
+    '年度大扫除',
+    '阳台玻璃与窗轨清洁',
+    '窗帘拆洗并晾晒',
+    '冰箱断电除霜清洗',
+    '年度大件闲置物品清理处置',
+    '净水器滤芯检查更换（上3下6）',
+    '实木家具打蜡上光保养',
+    '墙面污渍修补与刷新',
+    '空调深度保养与加氟检查',
+    '热水器清洗除垢与安检',
+    '燃气管道与灶具安全检测',
+    '全屋电路与插座安全检查',
+    '烟雾报警器与灭火器检测',
+    {t:'追觅换尘盒滤网', cycle:'按提示'},
+    {t:'石头换滤网', cycle:'按提示'}
+  ]},
+  { id:'unknown', name:'待定', win:'频次待定', items:[
+    '冰箱背部与冷凝管除尘'
+  ]}
+];
+
+/* ---------------- 周期 key：换周期自动重置 ---------------- */
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+function monday(d){
+  const x = new Date(d); x.setHours(0,0,0,0);
+  x.setDate(x.getDate() - ((x.getDay()+6)%7));
+  return x;
+}
+const ANCHOR = monday(new Date(2026,0,5)); // 双周锚点
+
+function pkey(id, now=new Date()){
+  switch(id){
+    case 'week':   return 'W'+ymd(monday(now));
+    case 'biweek': return 'B'+Math.floor(Math.round((monday(now)-ANCHOR)/864e5)/14);
+    case 'month':  return 'M'+now.getFullYear()+'-'+pad(now.getMonth()+1);
+    case 'quarter':return 'Q'+now.getFullYear()+'-'+(Math.floor(now.getMonth()/3)+1);
+    case 'half':   return 'H'+now.getFullYear()+'-'+(now.getMonth()<6?1:2);
+    case 'year':   return 'Y'+now.getFullYear();
+    default:       return 'U';
+  }
+}
+
+/* ---------------- 期限 ---------------- */
+function deadlineInfo(p, now=new Date()){
+  const t = new Date(now); t.setHours(0,0,0,0);
+  if(p.id==='week' || p.id==='biweek'){
+    const m = monday(t);
+    const wed = new Date(m); wed.setDate(m.getDate() + (p.id==='week'?2:9));
+    const left = Math.ceil((wed - t)/864e5);
+    return {date:wed, left, text: (left>=0? '还剩 '+left+' 天' : '已超期 '+(-left)+' 天'), late:left<0};
+  }
+  if(p.id==='month'){
+    const d = new Date(t.getFullYear(), t.getMonth(), 1);
+    while(d.getDay()===0 || d.getDay()===6) d.setDate(d.getDate()+1);
+    const left = Math.ceil((d - t)/864e5);
+    return {date:d, left, text:'第一个工作日 '+(left>=0?'还剩 '+left+' 天':'已过 '+(-left)+' 天'), late:left<0};
+  }
+  return {date:null, left:null, text:p.win, late:false};
+}
+
+/* ---------------- 存储 ---------------- */
+const KEY='chores.v2';
+let DB = (()=>{ try{ return JSON.parse(localStorage.getItem(KEY)) || {done:{}}; }catch(e){ return {done:{}}; } })();
+if(!DB.done) DB.done={};
+const save = ()=> localStorage.setItem(KEY, JSON.stringify(DB));
+
+const norm = it => (typeof it==='string') ? {t:it} : it;
+let active = 'week';
+
+/* ---------------- 渲染 ---------------- */
+function doneMap(){ return DB.done[pkey(active)] || (DB.done[pkey(active)]={}); }
+
+function renderTabs(){
+  const now = new Date();
+  document.getElementById('tabs').innerHTML = DATA.map(p=>{
+    const dm = DB.done[pkey(p.id,now)] || {};
+    const remain = p.items.filter(it=>!dm[norm(it).t]).length;
+    const cls = (p.id===active?'on ':'') + (remain===0?'done':'');
+    return `<button class="tab ${cls}" data-id="${p.id}">${p.name}<span class="badge">${remain}</span></button>`;
+  }).join('');
+}
+
+function render(){
+  const now = new Date();
+  const p = DATA.find(x=>x.id===active);
+  const dm = doneMap();
+  const dl = deadlineInfo(p, now);
+
+  document.getElementById('dateLabel').textContent =
+    now.getFullYear()+'年'+(now.getMonth()+1)+'月'+now.getDate()+'日 · 周'+
+    ['日','一','二','三','四','五','六'][now.getDay()];
+
+  // 期限提示
+  const hintEl = document.getElementById('hint');
+  if(p.id==='unknown'){
+    hintEl.innerHTML = `<div class="hint"><span class="dot"></span>
+      <span>这 1 项在表里没有归入频次，先放这里；想定成什么频率告诉我，我帮你归位。</span></div>`;
+  }else{
+    hintEl.innerHTML = `<div class="hint ${dl.late?'warn':''}"><span class="dot"></span>
+      <span><b>${p.name}</b> · ${p.win} · ${dl.text}</span></div>`;
+  }
+
+  // 列表
+  const doneCount = p.items.filter(it=>dm[norm(it).t]).length;
+  document.getElementById('list').innerHTML = p.items.map((raw,i)=>{
+    const it = norm(raw);
+    const k = it.t;
+    const done = !!dm[k];
+    const when = done ? new Date(dm[k]) : null;
+    let meta = '';
+    if(it.cycle) meta += `<span class="tag mat">耗材</span><span>周期 ${it.cycle}</span>`;
+    else meta += `<span class="tag">${p.name}</span><span>${p.win}</span>`;
+    if(done && when) meta += `<span class="doneat">${when.getMonth()+1}/${when.getDate()} 完成</span>`;
+    return `<div class="item ${done?'done':''}" data-i="${i}">
+      <div class="box"><svg viewBox="0 0 16 16" fill="none"><path d="M3 8.5l3.2 3.2L13 5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="body"><div class="txt">${k}</div><div class="meta">${meta}</div></div>
+    </div>`;
+  }).join('');
+
+  if(p.items.length && doneCount===p.items.length){
+    document.getElementById('list').insertAdjacentHTML('beforeend',
+      '<div class="finish">本期全部完成，可以歇着了</div>');
+  }
+
+  // 进度
+  const total = p.items.length || 1;
+  const pct = Math.round(doneCount/total*100);
+  document.getElementById('ptext').textContent = doneCount+' / '+p.items.length;
+  document.getElementById('pfill').style.width = pct+'%';
+  document.getElementById('ringNum').textContent = doneCount+'/'+p.items.length;
+  const C = 2*Math.PI*26;
+  document.getElementById('ringFg').setAttribute('stroke-dashoffset', String(C*(1-doneCount/total)));
+
+  renderTabs();
+}
+
+/* ---------------- 交互 ---------------- */
+document.getElementById('tabs').addEventListener('click', e=>{
+  const b = e.target.closest('.tab'); if(!b) return;
+  active = b.dataset.id; render();
+});
+
+document.getElementById('list').addEventListener('click', e=>{
+  const row = e.target.closest('.item'); if(!row) return;
+  const p = DATA.find(x=>x.id===active);
+  const it = norm(p.items[+row.dataset.i]);
+  const dm = doneMap();
+  if(dm[it.t]) delete dm[it.t]; else dm[it.t] = Date.now();
+  save();
+  if(navigator.vibrate) navigator.vibrate(8);
+  render();
+});
+
+document.getElementById('reset').addEventListener('click', ()=>{
+  if(!confirm('把「'+DATA.find(x=>x.id===active).name+'」本期的勾选全部清掉？')) return;
+  delete DB.done[pkey(active)];
+  save(); render();
+});
+
+render();
+</script>
+</body>
+</html>
