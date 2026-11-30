@@ -248,10 +248,15 @@ function pkey(id, now=new Date()){
 function deadlineInfo(p, now=new Date()){
   const t = new Date(now); t.setHours(0,0,0,0);
   if(p.id==='week' || p.id==='biweek'){
-    const m = monday(t);
-    const wed = new Date(m); wed.setDate(m.getDate() + (p.id==='week'?2:9));
+    // 周：从本周一算；双周：从双周块的第一天（锚点 + n*14）算，不能用本周一
+    let base = monday(t);
+    if(p.id==='biweek'){
+      const idx = Math.floor(Math.round((monday(t) - ANCHOR)/864e5)/14);
+      base = new Date(ANCHOR); base.setDate(base.getDate() + idx*14);
+    }
+    const wed = new Date(base); wed.setDate(base.getDate() + (p.id==='week'?2:9));
     const left = Math.ceil((wed - t)/864e5);
-    return {left, text:(left>=0?'还剩 '+left+' 天':'已超期 '+(-left)+' 天'), late:left<0};
+    return {left, text:(left>=0?'还剩 '+left+' 天':'已超期 '+(-left)+' 天'), late:left<0, base, due:wed};
   }
   if(p.id==='month'){
     const d = new Date(t.getFullYear(), t.getMonth(), 1);
