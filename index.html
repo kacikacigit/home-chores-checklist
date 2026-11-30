@@ -54,6 +54,7 @@
   .hint b{font-weight:700}
   .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 7px}
   .hint.warn .dot{background:var(--warn)}
+  .exp{font-style:normal;color:#A9B4BF;margin-left:8px;font-size:12px}
 
   .card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
   .item{display:flex;align-items:flex-start;gap:12px;padding:14px 15px;border-bottom:1px solid var(--line);
@@ -161,7 +162,7 @@ const DATA = [
     '厨房抹布更换',
     '前置过滤器自动冲洗'
   ]},
-  { id:'month', name:'月', win:'第一周工作日', items:[
+  { id:'month', name:'月', win:'第一周周三', items:[
     '除浮灰：屋内及阳台',
     '更换床单被罩',
     '各洗衣机筒自洁',
@@ -171,7 +172,7 @@ const DATA = [
     '化妆刷清洁',
     '次卫瓷砖与缝隙刷洗'
   ]},
-  { id:'quarter', name:'季度', win:'休息日', items:[
+  { id:'quarter', name:'季度', win:'本季度内', items:[
     '床垫翻转与吸尘除螨',
     '床底与家具底部除尘',
     '抽油烟油网深洗',
@@ -179,7 +180,7 @@ const DATA = [
     '各设备照片整理收纳',
     '各洗衣机内筒拆洗清洁'
   ]},
-  { id:'half', name:'半年', win:'6月/12月休息日', items:[
+  { id:'half', name:'半年', win:'本半年内', items:[
     '全屋大扫除，含天花墙角',
     '抽屉收纳整理',
     '家庭常备药品检查更换',
@@ -188,7 +189,7 @@ const DATA = [
     '沙发套拆洗',
     '衣物、包、鞋子分类整理收纳'
   ]},
-  { id:'year', name:'一年', win:'12月休息日', items:[
+  { id:'year', name:'一年', win:'本年内', items:[
     '年度大扫除',
     '阳台玻璃与窗轨清洁',
     '窗帘拆洗并晾晒',
@@ -203,9 +204,6 @@ const DATA = [
     '全屋电路与插座安全检查',
     '烟雾报警器与灭火器检测',
     '空调深度保养与加氟检查'
-  ]},
-  { id:'unknown', name:'待定', win:'未归入频次', items:[
-    '冰箱背部与冷凝管除尘'
   ]}
 ];
 
@@ -230,22 +228,30 @@ function monday(d){
   x.setDate(x.getDate() - ((x.getDay()+6)%7));
   return x;
 }
-/* 起算日：2026-12-01（周二）。「周」「两周」从这天起滚动，不再跟随自然周 */
-const D0 = new Date(2026,11,1); D0.setHours(0,0,0,0);
-const D0TXT = (D0.getMonth()+1)+'/'+D0.getDate();
+/* 起算日：2026-11-30（周一）。「两周」从这天起每 14 天一块 */
+const D0 = new Date(2026,10,30); D0.setHours(0,0,0,0);
 const dd = (a,b)=> Math.round((a-b)/864e5);
 const blockIdx = (len, now)=>{ const t=new Date(now); t.setHours(0,0,0,0); return Math.floor(dd(t,D0)/len); };
+/* 数字日期：20261202 */
+const num = d => d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate());
 /* 从 start 起（含当天）的第一个周三 */
 function firstWed(start){
   const d = new Date(start);
   d.setDate(d.getDate() + ((3 - d.getDay() + 7) % 7));
   return d;
 }
+/* 当月第一个「完整周」（周一起）的周三 */
+function firstFullWeekWed(t){
+  const d = new Date(t.getFullYear(), t.getMonth(), 1);
+  while(d.getDay() !== 1) d.setDate(d.getDate()+1);
+  d.setDate(d.getDate() + 2);
+  return d;
+}
 
 function pkey(id, now=new Date()){
   switch(id){
-    case 'week':   return dd(new Date(now).setHours(0,0,0,0), D0) < 0 ? 'PRE-week'   : 'W'+blockIdx(7, now);
-    case 'biweek': return dd(new Date(now).setHours(0,0,0,0), D0) < 0 ? 'PRE-biweek' : 'B'+blockIdx(14, now);
+    case 'week':   return 'W'+ymd(monday(now));
+    case 'biweek': return 'B'+blockIdx(14, now);
     case 'month':  return 'M'+now.getFullYear()+'-'+pad(now.getMonth()+1);
     case 'quarter':return 'Q'+now.getFullYear()+'-'+(Math.floor(now.getMonth()/3)+1);
     case 'half':   return 'H'+now.getFullYear()+'-'+(now.getMonth()<6?1:2);
@@ -254,26 +260,45 @@ function pkey(id, now=new Date()){
   }
 }
 
-/* ---------------- 截止时间 ---------------- */
-function deadlineInfo(p, now=new Date()){
+/* ---------------- 该轮完成时间 / 建议完成日 ---------------- */
+function periodInfo(p, now=new Date()){
   const t = new Date(now); t.setHours(0,0,0,0);
-  if(p.id==='week' || p.id==='biweek'){
-    if(t < D0) return {left:null, pre:true, base:null, due:null, text:''};
-    const len = p.id==='week' ? 7 : 14;
-    const base = new Date(D0); base.setDate(base.getDate() + blockIdx(len, now)*len);
-    const wed = firstWed(base);
-    if(p.id==='biweek') wed.setDate(wed.getDate() + 7);   // 双周取块内第 2 个周三，留出执行时间
-    const left = Math.ceil((wed - t)/864e5);
-    return {left, pre:false, base, due:wed,
-            text:(left>=0?'还剩 '+left+' 天':'已超期 '+(-left)+' 天'), late:left<0};
+  let start, end, advice = null, adviceText = '';
+
+  if(p.id==='week'){                       /* 自然周：周一~周日 */
+    start = monday(t);
+    end = new Date(start); end.setDate(start.getDate()+6);
+    advice = firstWed(start);
+    adviceText = '建议周三前 ';
+  }else if(p.id==='biweek'){               /* 从 11/30 起每 14 天一块 */
+    start = new Date(D0); start.setDate(D0.getDate() + blockIdx(14, now)*14);
+    end = new Date(start); end.setDate(start.getDate()+13);
+    advice = firstWed(start);
+    adviceText = '建议周三前 ';
+  }else if(p.id==='month'){                /* 自然月 */
+    start = new Date(t.getFullYear(), t.getMonth(), 1);
+    end = new Date(t.getFullYear(), t.getMonth()+1, 0);
+    advice = firstFullWeekWed(t);
+    adviceText = '建议第一周周三 ';
+  }else if(p.id==='quarter'){              /* 自然季度 */
+    const qm = Math.floor(t.getMonth()/3)*3;
+    start = new Date(t.getFullYear(), qm, 1);
+    end = new Date(t.getFullYear(), qm+3, 0);
+  }else if(p.id==='half'){                 /* 自然半年 */
+    const hm = t.getMonth()<6 ? 0 : 6;
+    start = new Date(t.getFullYear(), hm, 1);
+    end = new Date(t.getFullYear(), hm+6, 0);
+  }else{                                   /* 自然年 */
+    start = new Date(t.getFullYear(), 0, 1);
+    end = new Date(t.getFullYear(), 11, 31);
   }
-  if(p.id==='month'){
-    const d = new Date(t.getFullYear(), t.getMonth(), 1);
-    while(d.getDay()===0 || d.getDay()===6) d.setDate(d.getDate()+1);
-    const left = Math.ceil((d - t)/864e5);
-    return {left, text:(left>=0?'第一个工作日还剩 '+left+' 天':'本月首个工作日已过'), late:left<0};
-  }
-  return {left:null, text:p.win, late:false};
+
+  return {
+    start, end, advice,
+    adviceText: advice ? adviceText + num(advice) : '',
+    rangeText: '该轮完成时间：' + num(start) + '~' + num(end),
+    expired: advice ? (t > advice) : false
+  };
 }
 
 /* ---------------- 存储 ---------------- */
@@ -375,15 +400,12 @@ function render(){
   document.getElementById('list').style.display='';
 
   const dm = DB.done[pkey(p.id,now)] || (DB.done[pkey(p.id,now)] = {});
-  const dl = deadlineInfo(p, now);
+  const info = periodInfo(p, now);
 
-  if(p.id==='unknown'){
-    document.getElementById('hint').innerHTML = `<div class="hint"><span class="dot"></span>
-      <span>表里没归入频次，暂放这里；想归到某一档随时说。</span></div>`;
-  }else{
-    document.getElementById('hint').innerHTML = `<div class="hint ${dl.late?'warn':''}"><span class="dot"></span>
-      <span><b>${p.name}</b> · ${p.win}${dl.pre?' · '+D0TXT+' 开始第一轮':(dl.left===null?'':' · '+dl.text)}</span></div>`;
-  }
+  document.getElementById('hint').innerHTML = `<div class="hint">
+      <span class="dot"></span>
+      <span>${info.adviceText ? '<b>'+info.adviceText+'</b>（'+info.rangeText+'）' : info.rangeText}${info.expired?'<em class="exp">建议日已过</em>':''}</span>
+    </div>`;
 
   document.getElementById('list').innerHTML = p.items.map((t,i)=>{
     const done = !!dm[t];
