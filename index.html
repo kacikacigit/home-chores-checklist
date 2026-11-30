@@ -55,6 +55,24 @@
   .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 7px}
   .hint.warn .dot{background:var(--warn)}
   .exp{font-style:normal;color:#A9B4BF;margin-left:8px;font-size:12px}
+  .syncchip{margin-top:7px;border:1px solid var(--line);background:#fff;color:#7A8794;
+    font-family:inherit;font-size:11.5px;padding:4px 10px;border-radius:999px}
+  .sc-ok{color:#1F6E63;border-color:#CDE7E2;background:#F1F9F7}
+  .sc-err{color:#A8422C;border-color:#F3D6CF;background:#FDF4F2}
+  .sc-busy{color:#8A6B2F;border-color:#EFE3C8;background:#FFFCF4}
+  .panel{position:fixed;inset:0;background:rgba(20,30,40,.38);z-index:50;display:flex;
+    align-items:center;justify-content:center;padding:20px}
+  .panel[hidden]{display:none}
+  .pbox{background:#fff;border-radius:18px;padding:20px;width:100%;max-width:420px;box-shadow:0 10px 40px rgba(0,0,0,.2)}
+  .pbox h3{margin:0 0 8px;font-size:17px}
+  .ptip{font-size:13px;color:#5A6B7C;margin:0 0 12px;line-height:1.5}
+  .pbox input{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 12px;
+    font-size:14px;font-family:inherit;background:#FAFBFC}
+  .phint{font-size:11.5px;color:#A0ABB6;line-height:1.5;margin:10px 0 16px}
+  .prow{display:flex;gap:10px}
+  .pbtn{flex:1;border:1px solid var(--line);background:#fff;color:#44525F;border-radius:12px;
+    padding:11px;font-family:inherit;font-size:14px;font-weight:600}
+  .pbtn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
   .prev{margin-bottom:10px;background:#FFFCF4;border:1px solid #F0E5CC;border-radius:14px;overflow:hidden}
   .prevhead{width:100%;display:flex;align-items:center;gap:6px;background:none;border:none;
     font-family:inherit;font-size:13.5px;color:#8A6B2F;padding:11px 14px;text-align:left}
@@ -124,6 +142,7 @@
       <div>
         <h1>家务清单</h1>
         <div class="date" id="dateLabel"></div>
+        <button id="syncchip" class="syncchip sc-idle">☁ 云同步</button>
       </div>
       <div class="ring">
         <svg width="62" height="62" viewBox="0 0 62 62">
@@ -143,6 +162,19 @@
   <div id="matwrap"></div>
 
   <footer class="note">数据保存在本机浏览器，换设备/清缓存会丢失<br>点圆圈或整行即可标记完成，再点一次可撤销</footer>
+</div>
+
+<div id="panel" class="panel" hidden>
+  <div class="pbox">
+    <h3>连接云同步</h3>
+    <p class="ptip">粘贴一个只对本仓库有写权限的 GitHub token，只需在这台设备设一次。</p>
+    <input id="tokinput" type="password" autocomplete="off" placeholder="github_pat_...">
+    <p class="phint">在 github.com/settings/personal-access-tokens/new 生成：仓库选 home-chores-checklist，权限只给 Contents: Read and write。</p>
+    <div class="prow">
+      <button id="saveTok" class="pbtn primary">保存并同步</button>
+      <button id="closePanel" class="pbtn">取消</button>
+    </div>
+  </div>
 </div>
 
 <div class="bar">
@@ -490,7 +522,106 @@ function render(){
   renderTabs();
 }
 
-/* ---------------- 交互 ---------------- */
+/* ================= 云端同步（GitHub 仓库 data 分支） ================= */
+const SYNC = { owner:'kacikacigit', repo:'home-chores-checklist', path:'state.json', branch:'data' };
+const TKEY = 'chores.token', PKEY = 'chores.pending';
+let TOKEN  = localStorage.getItem(TKEY) || '';
+let PENDING = JSON.parse(localStorage.getItem(PKEY) || '[]');
+let syncState = TOKEN ? 'idle' : 'nokey';
+let lastSync = null, flushing = false, timer = null;
+
+const b64enc = str => { const b = new TextEncoder().encode(str); let o=''; b.forEach(c=>o+=String.fromCharCode(c)); return btoa(o); };
+const b64dec = str => { const bin = atob(str.replace(/\s/g,'')); const u = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return new TextDecoder().decode(u); };
+const authH = () => ({ 'Authorization':'Bearer '+TOKEN, 'Accept':'application/vnd.github+json' });
+
+function applyOp(d, op){
+  if(op.k==='cell'){
+    d.done = d.done || {};
+    if(op.on){ (d.done[op.pk] = d.done[op.pk] || {})[op.item] = op.t; }
+    else if(d.done[op.pk]){ delete d.done[op.pk][op.item]; if(!Object.keys(d.done[op.pk]).length) delete d.done[op.pk]; }
+  }else if(op.k==='reset'){
+    if(d.done) delete d.done[op.pk];
+  }else if(op.k==='mat'){
+    d.mat = d.mat || {};
+    d.mat[op.name] = Object.assign({}, d.mat[op.name], op.patch);
+  }
+}
+function localApply(op){ applyOp(DB, op); save(); }
+function queueOp(op){
+  PENDING.push(op);
+  localStorage.setItem(PKEY, JSON.stringify(PENDING));
+  paintSync(); scheduleSync();
+}
+function scheduleSync(){ clearTimeout(timer); timer = setTimeout(flush, 700); }
+
+async function ghPull(){
+  const r = await fetch(`https://api.github.com/repos/${SYNC.owner}/${SYNC.repo}/contents/${SYNC.path}?ref=${SYNC.branch}`,
+    { headers: authH(), cache:'no-store' });
+  if(!r.ok) throw new Error('pull '+r.status);
+  const j = await r.json();
+  return { sha:j.sha, data: JSON.parse(b64dec(j.content)) };
+}
+
+async function flush(){
+  if(!TOKEN){ syncState='nokey'; paintSync(); return; }
+  if(flushing) return;
+  flushing = true; syncState='syncing'; paintSync();
+  try{
+    let data, tries = 0;
+    while(true){
+      try{
+        const pulled = await ghPull();                 /* 以远端为基线，避免覆盖别人 */
+        data = pulled.data;
+        PENDING.forEach(op=>applyOp(data, op));        /* 叠上本机待同步操作 */
+        const r = await fetch(`https://api.github.com/repos/${SYNC.owner}/${SYNC.repo}/contents/${SYNC.path}`,
+          { method:'PUT',
+            headers: Object.assign(authH(), {'Content-Type':'application/json'}),
+            body: JSON.stringify({ message:'chores sync '+new Date().toISOString(),
+                                   content: b64enc(JSON.stringify(data)),
+                                   sha: pulled.sha, branch: SYNC.branch }) });
+        if(!r.ok){ const t = await r.text(); throw new Error('put '+r.status+' '+t.slice(0,100)); }
+        break;
+      }catch(e){ if(++tries >= 3) throw e; await new Promise(r=>setTimeout(r,400)); }
+    }
+    DB = Object.assign({v:1, done:{}, mat:{}}, data);
+    PENDING = []; localStorage.setItem(PKEY,'[]');
+    save(); syncState='ok'; lastSync=new Date(); render();
+  }catch(e){
+    syncState='error'; console.warn('[sync]', e);
+  }finally{
+    flushing = false; paintSync();
+  }
+}
+
+async function pull(){
+  if(!TOKEN) return;
+  try{
+    const { data } = await ghPull();
+    PENDING.forEach(op=>applyOp(data, op));
+    DB = Object.assign({v:1, done:{}, mat:{}}, data);
+    save(); syncState='ok'; lastSync=new Date(); render();
+  }catch(e){ syncState='error'; console.warn('[pull]', e); paintSync(); }
+}
+
+function paintSync(){
+  const el = document.getElementById('syncchip'); if(!el) return;
+  const n = PENDING.length;
+  if(TOKEN && n>0 && syncState!=='syncing' && syncState!=='error'){
+    document.getElementById('syncchip').textContent = '⟳ '+n+' 项待同步';
+    document.getElementById('syncchip').className = 'syncchip sc-busy';
+    return;
+  }
+  const m = {
+    nokey:  ['☁ 未连接云同步', 'sc-nokey'],
+    idle:   ['☁ 云同步', 'sc-idle'],
+    syncing:['⟳ 同步中…', 'sc-busy'],
+    ok:     ['✓ 已同步'+(lastSync?' '+lastSync.toTimeString().slice(0,5):''), 'sc-ok'],
+    error:  ['! 同步失败'+(n?'（'+n+' 待传）':''), 'sc-err']
+  }[syncState] || ['☁ 云同步','sc-idle'];
+  el.textContent = m[0]; el.className = 'syncchip ' + m[1];
+}
+
+/* ================= 交互 ================= */
 document.getElementById('tabs').addEventListener('click', e=>{
   const b = e.target.closest('.tab'); if(!b) return;
   active = b.dataset.id; render();
@@ -501,34 +632,12 @@ document.getElementById('list').addEventListener('click', e=>{
   const row = e.target.closest('.item'); if(!row) return;
   const p = DATA.find(x=>x.id===active);
   const t = p.items[+row.dataset.i];
-  const dm = DB.done[pkey(active)] || (DB.done[pkey(active)] = {});
-  if(dm[t]) delete dm[t]; else dm[t] = Date.now();
-  save();
+  const pk = pkey(active);
+  const cur = (DB.done[pk] || {})[t];
+  const op = { k:'cell', pk, item:t, on: cur?0:1, t:Date.now() };
+  localApply(op); queueOp(op);
   if(navigator.vibrate) navigator.vibrate(8);
   render();
-});
-
-document.getElementById('matwrap').addEventListener('click', e=>{
-  const btn = e.target.closest('.quick'); if(!btn) return;
-  const card = btn.closest('.mcard'); const name = card.dataset.name;
-  DB.mat[name] = DB.mat[name] || {};
-  DB.mat[name].last = ymd(new Date());
-  save(); render();
-  if(navigator.vibrate) navigator.vibrate(12);
-});
-
-document.getElementById('matwrap').addEventListener('change', e=>{
-  const card = e.target.closest('.mcard'); if(!card) return;
-  const name = card.dataset.name;
-  DB.mat[name] = DB.mat[name] || {};
-  if(e.target.classList.contains('mdate')){
-    if(e.target.value) DB.mat[name].last = e.target.value; else delete DB.mat[name].last;
-  }
-  if(e.target.classList.contains('mcycle')){
-    const v = parseInt(e.target.value,10);
-    if(v>0) DB.mat[name].cycle = v; else delete DB.mat[name].cycle;
-  }
-  save(); render();
 });
 
 document.getElementById('prevwrap').addEventListener('click', e=>{
@@ -538,24 +647,79 @@ document.getElementById('prevwrap').addEventListener('click', e=>{
   const p = DATA.find(x=>x.id===active); if(!p) return;
   const pk = row.dataset.pk, t = p.items[+row.dataset.i];
   if(!pk || !t) return;
-  DB.done[pk] = DB.done[pk] || {};
-  DB.done[pk][t] = Date.now();          /* 补勾记在上期，不动本期 */
-  save();
+  const op = { k:'cell', pk, item:t, on:1, t:Date.now() };   /* 补勾记在上期 */
+  localApply(op); queueOp(op);
   if(navigator.vibrate) navigator.vibrate(8);
+  render();
+});
+
+document.getElementById('matwrap').addEventListener('click', e=>{
+  const btn = e.target.closest('.quick'); if(!btn) return;
+  const card = btn.closest('.mcard'); const name = card.dataset.name;
+  const op = { k:'mat', name, patch:{ last: ymd(new Date()) } };
+  localApply(op); queueOp(op);
+  if(navigator.vibrate) navigator.vibrate(12);
+  render();
+});
+
+document.getElementById('matwrap').addEventListener('change', e=>{
+  const card = e.target.closest('.mcard'); if(!card) return;
+  const name = card.dataset.name;
+  let patch = null;
+  if(e.target.classList.contains('mdate')){
+    patch = { last: e.target.value || '' };
+    if(!e.target.value){ patch = { last:'' }; }
+  }
+  if(e.target.classList.contains('mcycle')){
+    const v = parseInt(e.target.value,10);
+    patch = { cycle: v>0 ? v : 0 };
+  }
+  if(!patch) return;
+  const op = { k:'mat', name, patch };
+  localApply(op); queueOp(op);
   render();
 });
 
 document.getElementById('reset').addEventListener('click', ()=>{
   if(active==='mat'){
     if(!confirm('清空所有耗材的「上次更换」记录？')) return;
-    DB.mat = {}; save(); render(); return;
+    Object.keys(DB.mat||{}).forEach(n=>{
+      const op = { k:'mat', name:n, patch:{ last:'' } };
+      localApply(op); queueOp(op);
+    });
+    render(); return;
   }
-  if(!confirm('把「'+DATA.find(x=>x.id===active).name+'」本期的勾选全部清掉？')) return;
-  delete DB.done[pkey(active)];
-  save(); render();
+  const p = DATA.find(x=>x.id===active);
+  if(!confirm('把「'+p.name+'」本期的勾选全部清掉？')) return;
+  const op = { k:'reset', pk: pkey(active) };
+  localApply(op); queueOp(op);
+  render();
+});
+
+/* ---- 同步设置面板 ---- */
+const panel = document.getElementById('panel'), tokInput = document.getElementById('tokinput');
+document.getElementById('syncchip').addEventListener('click', ()=>{
+  tokInput.value = '';
+  tokInput.placeholder = TOKEN ? '已连接，如需更换请粘贴新 token' : 'github_pat_...';
+  panel.hidden = false;
+});
+document.getElementById('closePanel').addEventListener('click', ()=>{ panel.hidden = true; });
+document.getElementById('saveTok').addEventListener('click', async ()=>{
+  const v = tokInput.value.trim();
+  if(v){
+    if(!/^(github_pat_|ghp_|gho_)/.test(v)){ alert('看起来不像 GitHub token，请确认复制完整'); return; }
+    TOKEN = v; localStorage.setItem(TKEY, v);
+  }
+  panel.hidden = true;
+  await flush();
 });
 
 render();
+paintSync();
+if(TOKEN) pull();
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && TOKEN) pull(); });
+setInterval(()=>{ if(!document.hidden && TOKEN && PENDING.length===0) pull(); }, 120000);
+
 </script>
 </body>
 </html>
