@@ -565,14 +565,22 @@ async function ghPull(){
 async function flush(){
   if(!TOKEN){ syncState='nokey'; paintSync(); return; }
   if(flushing) return;
+  if(!PENDING.length){ return pull(); }              /* 没有待传操作就不写，避免空提交 */
   flushing = true; syncState='syncing'; paintSync();
   try{
     let data, tries = 0;
     while(true){
       try{
         const pulled = await ghPull();                 /* 以远端为基线，避免覆盖别人 */
+        const before = JSON.stringify(pulled.data);
         data = pulled.data;
         PENDING.forEach(op=>applyOp(data, op));        /* 叠上本机待同步操作 */
+        if(JSON.stringify(data) === before){           /* 远端已是目标状态，直接采用，不提交 */
+          DB = Object.assign({v:1, done:{}, mat:{}}, data);
+          PENDING = []; localStorage.setItem(PKEY,'[]');
+          save(); syncState='ok'; lastSync=new Date(); render();
+          return;
+        }
         const r = await fetch(`https://api.github.com/repos/${SYNC.owner}/${SYNC.repo}/contents/${SYNC.path}`,
           { method:'PUT',
             headers: Object.assign(authH(), {'Content-Type':'application/json'}),
@@ -599,7 +607,7 @@ async function pull(){
     const { data } = await ghPull();
     PENDING.forEach(op=>applyOp(data, op));
     DB = Object.assign({v:1, done:{}, mat:{}}, data);
-    save(); syncState='ok'; lastSync=new Date(); render();
+    save(); syncState='ok'; lastSync=new Date(); render(); paintSync();
   }catch(e){ syncState='error'; console.warn('[pull]', e); paintSync(); }
 }
 
