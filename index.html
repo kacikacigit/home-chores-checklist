@@ -55,6 +55,16 @@
   .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 7px}
   .hint.warn .dot{background:var(--warn)}
   .exp{font-style:normal;color:#A9B4BF;margin-left:8px;font-size:12px}
+  .prev{margin-bottom:10px;background:#FFFCF4;border:1px solid #F0E5CC;border-radius:14px;overflow:hidden}
+  .prevhead{width:100%;display:flex;align-items:center;gap:6px;background:none;border:none;
+    font-family:inherit;font-size:13.5px;color:#8A6B2F;padding:11px 14px;text-align:left}
+  .prevhead b{font-weight:700;color:#7A5A1E}
+  .prevhead .arrow{margin-left:auto;font-size:12px;color:#B39A63}
+  .prevlist{border-top:1px dashed #EFE3C8}
+  .pitem{display:flex;align-items:flex-start;gap:10px;padding:10px 14px;border-bottom:1px solid #F8F2E5}
+  .pitem:last-child{border-bottom:none}
+  .pbox{flex:0 0 20px;width:20px;height:20px;border-radius:50%;border:2px solid #DCCBA4;margin-top:1px}
+  .ptxt{font-size:14px;color:#6B5A34;word-break:break-word}
 
   .card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
   .item{display:flex;align-items:flex-start;gap:12px;padding:14px 15px;border-bottom:1px solid var(--line);
@@ -128,6 +138,7 @@
 
   <nav class="tabs" id="tabs"></nav>
   <div id="hint"></div>
+  <div id="prevwrap"></div>
   <div id="list" class="card"></div>
   <div id="matwrap"></div>
 
@@ -307,6 +318,28 @@ function periodInfo(p, now=new Date()){
   };
 }
 
+/* ---------------- 上期周期 ---------------- */
+function prevKey(id, now=new Date()){
+  const t = new Date(now); t.setHours(0,0,0,0);
+  switch(id){
+    case 'week': { const m = monday(t); m.setDate(m.getDate()-7); return 'W'+ymd(m); }
+    case 'biweek': { const i = blockIdx(14, now)-1; return i<0 ? null : 'B'+i; }
+    case 'month': {
+      const b = new Date(t.getFullYear(), t.getMonth(), 1);
+      if(b < MONTH_D0) return null;
+      const pv = new Date(b.getFullYear(), b.getMonth()-1, 1);
+      if(pv < MONTH_D0) return null;
+      return 'M'+pv.getFullYear()+'-'+pad(pv.getMonth()+1);
+    }
+    case 'quarter': { let y=t.getFullYear(), q=Math.floor(t.getMonth()/3)+1;
+                      if(q===1){ y--; q=4; } return 'Q'+y+'-'+q; }
+    case 'half':    { let y=t.getFullYear(), h=t.getMonth()<6?1:2;
+                      if(h===1){ y--; h=2; } return 'H'+y+'-'+h; }
+    case 'year':    return 'Y'+(t.getFullYear()-1);
+    default:        return null;
+  }
+}
+
 /* ---------------- 存储 ---------------- */
 const KEY='chores.v3';
 let DB = (()=>{ try{ return JSON.parse(localStorage.getItem(KEY)) || {}; }catch(e){ return {}; } })();
@@ -315,6 +348,7 @@ DB.mat  = DB.mat  || {};
 const save = ()=> localStorage.setItem(KEY, JSON.stringify(DB));
 
 let active = 'week';
+let prevOpen = false;   /* 上期未完成列表是否展开 */
 
 /* ---------------- 耗材状态 ---------------- */
 function matState(m){
@@ -392,6 +426,20 @@ function renderMats(){
   document.getElementById('ringFg').setAttribute('stroke-dashoffset', String(C*(1-okn/MATS.length)));
 }
 
+function renderPrev(p, now){
+  const el = document.getElementById('prevwrap');
+  const pk = prevKey(p.id, now);
+  const prev = pk ? DB.done[pk] : null;
+  /* 上期完全没动过就不提示，避免第一次使用时误报 */
+  if(!prev || !Object.keys(prev).length){ el.innerHTML=''; return; }
+  const left = p.items.map((t,i)=>({t,i})).filter(o=>!prev[o.t]);
+  if(!left.length){ el.innerHTML=''; return; }
+  el.innerHTML = `<div class="prev">
+      <button class="prevhead">上期还有 <b>${left.length}</b> 项未完成<span class="arrow">${prevOpen?'收起':'查看'}</span></button>
+      ${prevOpen ? `<div class="prevlist">${left.map(o=>`<div class="pitem" data-pk="${pk}" data-i="${o.i}"><div class="pbox"></div><div class="ptxt">${o.t}</div></div>`).join('')}</div>` : ''}
+    </div>`;
+}
+
 function render(){
   const now = new Date();
   const p = DATA.find(x=>x.id===active);
@@ -400,7 +448,7 @@ function render(){
     now.getFullYear()+'年'+(now.getMonth()+1)+'月'+now.getDate()+'日 · 周'+
     ['日','一','二','三','四','五','六'][now.getDay()];
 
-  if(active==='mat'){ document.getElementById('list').innerHTML=''; renderMats(); renderTabs(); return; }
+  if(active==='mat'){ document.getElementById('list').innerHTML=''; document.getElementById('prevwrap').innerHTML=''; renderMats(); renderTabs(); return; }
 
   document.getElementById('matwrap').innerHTML='';
   document.getElementById('list').style.display='';
@@ -412,6 +460,8 @@ function render(){
       <span class="dot"></span>
       <span>${info.adviceText ? '<b>'+info.adviceText+'</b>（'+info.rangeText+'）' : info.rangeText}${info.expired?'<em class="exp">建议日已过</em>':''}</span>
     </div>`;
+
+  renderPrev(p, now);
 
   document.getElementById('list').innerHTML = p.items.map((t,i)=>{
     const done = !!dm[t];
@@ -479,6 +529,20 @@ document.getElementById('matwrap').addEventListener('change', e=>{
     if(v>0) DB.mat[name].cycle = v; else delete DB.mat[name].cycle;
   }
   save(); render();
+});
+
+document.getElementById('prevwrap').addEventListener('click', e=>{
+  const head = e.target.closest('.prevhead');
+  if(head){ prevOpen = !prevOpen; render(); return; }
+  const row = e.target.closest('.pitem'); if(!row) return;
+  const p = DATA.find(x=>x.id===active); if(!p) return;
+  const pk = row.dataset.pk, t = p.items[+row.dataset.i];
+  if(!pk || !t) return;
+  DB.done[pk] = DB.done[pk] || {};
+  DB.done[pk][t] = Date.now();          /* 补勾记在上期，不动本期 */
+  save();
+  if(navigator.vibrate) navigator.vibrate(8);
+  render();
 });
 
 document.getElementById('reset').addEventListener('click', ()=>{
