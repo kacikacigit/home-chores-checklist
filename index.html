@@ -136,6 +136,26 @@
 
   .finish{text-align:center;padding:16px;color:var(--accent);font-size:14px;font-weight:600}
   footer.note{text-align:center;color:#A7B1BB;font-size:11px;margin:18px 0 6px;line-height:1.7}
+  .editrow{display:flex;gap:8px;align-items:center;margin:0 0 9px}
+  .editrow .addbtn{margin-left:auto}
+  .addbtn,.mgrbtn{font-family:inherit;font-size:13.5px;font-weight:600;border-radius:12px;padding:8px 13px;
+    border:1px dashed #CFE3DE;background:#fff;color:var(--accent)}
+  .mgrbtn{margin-left:auto;border-style:solid;border-color:var(--line);color:var(--muted)}
+  .mgrbtn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .item{position:relative}
+  .item.mgr .body{padding-right:32px}
+  .del{position:absolute;right:6px;top:50%;margin-top:-13px;width:26px;height:26px;border-radius:50%;
+    border:1px solid #EFD8D2;background:#FDF4F2;color:#B4563F;font-size:16px;line-height:1;
+    font-family:inherit;padding:0}
+  .mdel{width:24px;height:24px;flex:0 0 24px;border-radius:50%;border:1px solid #EFD8D2;background:#FDF4F2;
+    color:#B4563F;font-size:15px;line-height:1;font-family:inherit;padding:0}
+  .newinput{flex:1;min-width:0;border:1px solid var(--line);border-radius:12px;padding:9px 11px;
+    font-size:16px;font-family:inherit;background:#FAFBFC;color:var(--ink)}
+  .newnum{width:84px;flex:0 0 84px;border:1px solid var(--line);border-radius:12px;padding:9px 11px;
+    font-size:16px;font-family:inherit;background:#FAFBFC;color:var(--ink)}
+  .newok,.newcancel{border:none;border-radius:12px;padding:9px 12px;font-family:inherit;font-size:13.5px;
+    font-weight:600;background:var(--accent);color:#fff}
+  .newcancel{background:#fff;border:1px solid var(--line);color:var(--muted)}
 </style>
 </head>
 <body>
@@ -161,6 +181,7 @@
   <nav class="tabs" id="tabs"></nav>
   <div id="hint"></div>
   <div id="prevwrap"></div>
+  <div id="editbar"></div>
   <div id="list" class="card"></div>
   <div id="matwrap"></div>
 
@@ -382,8 +403,25 @@ DB.done = DB.done || {};
 DB.mat  = DB.mat  || {};
 const save = ()=> localStorage.setItem(KEY, JSON.stringify(DB));
 
+/* 云端清单为准：有云端数据就覆盖内置默认，实现网页里直接增删改 */
+function applyCloud(){
+  if(DB.items && typeof DB.items==='object'){
+    DATA.forEach(p=>{ const v=DB.items[p.id]; if(Array.isArray(v)) p.items = v.slice(); });
+  }
+  if(Array.isArray(DB.mats)){
+    MATS.length = 0;
+    DB.mats.forEach(m=>MATS.push({name:m.name, cycle:(m.cycle==null?null:m.cycle), label:m.label||'自定义'}));
+  }
+}
+const snapItems = ()=>{ const o={}; DATA.forEach(p=>o[p.id]=p.items.slice()); return o; };
+const snapMats  = ()=> MATS.map(m=>({name:m.name, cycle:m.cycle, label:m.label}));
+function pushItems(){ const op={k:'items', list:snapItems()}; localApply(op); queueOp(op); }
+function pushMats(){  const op={k:'mats',  list:snapMats()};  localApply(op); queueOp(op); }
+
 let active = 'week';
 let prevOpen = false;   /* 上期未完成列表是否展开 */
+let mgr = false, adding = false;      /* 任务：管理模式 / 正在新增 */
+let mmgr = false, madding = false;    /* 耗材：管理模式 / 正在新增 */
 
 /* ---------------- 耗材状态 ---------------- */
 function matState(m){
@@ -435,6 +473,7 @@ function renderMats(){
       <div class="mtop">
         <div class="mname">${m.name}</div>
         <div class="chip ${s.cls}">${s.text}</div>
+        ${mmgr?`<button class="mdel" data-mdel="${m.name}" aria-label="删除">×</button>`:''}
       </div>
       <div class="mrow">
         <label>上次更换</label>
@@ -450,6 +489,7 @@ function renderMats(){
       ${s.due?`<div class="mnote">下次到期：${ymd(s.due)}</div>`:`<div class="mnote">填一次日期和周期，就开始倒计时</div>`}
     </div>`).join('');
 
+  document.getElementById('editbar').innerHTML = matEditRow();
   document.getElementById('list').style.display='none';
 
   const okn = MATS.length - dc;
@@ -475,6 +515,52 @@ function renderPrev(p, now){
     </div>`;
 }
 
+function editRow(){
+  if(adding){
+    return `<div class="editrow">
+      <input class="newinput" id="newInput" placeholder="输入任务名称，回车添加" maxlength="30" autocomplete="off">
+      <button class="newok" data-act="ok">添加</button>
+      <button class="newcancel" data-act="cancel">取消</button>
+    </div>`;
+  }
+  return `<div class="editrow">
+    <button class="addbtn" data-act="add">＋ 新增任务</button>
+    <button class="mgrbtn${mgr?' on':''}" data-act="mgr">${mgr?'完成':'管理'}</button>
+  </div>`;
+}
+function commitNew(p){
+  const el = document.getElementById('newInput');
+  const v = (el && el.value || '').trim();
+  if(!v){ adding=false; render(); return; }
+  if(p.items.includes(v)){ alert('这一项已经在清单里了'); return; }
+  p.items.push(v); adding=false; pushItems(); render();
+  if(navigator.vibrate) navigator.vibrate(10);
+}
+function matEditRow(){
+  if(madding){
+    return `<div class="editrow">
+      <input class="newinput" id="newMatName" placeholder="耗材名称" maxlength="20" autocomplete="off">
+      <input class="newnum" id="newMatCycle" type="number" min="1" max="730" placeholder="周期天数" inputmode="numeric">
+      <button class="newok" data-mact="ok">添加</button>
+      <button class="newcancel" data-mact="cancel">取消</button>
+    </div>`;
+  }
+  return `<div class="editrow">
+    <button class="addbtn" data-mact="add">＋ 新增耗材</button>
+    <button class="mgrbtn${mmgr?' on':''}" data-mact="mgr">${mmgr?'完成':'管理'}</button>
+  </div>`;
+}
+function commitNewMat(){
+  const n=document.getElementById('newMatName'), c=document.getElementById('newMatCycle');
+  const name=(n && n.value || '').trim();
+  const cyc=parseInt(c && c.value || '', 10);
+  if(!name){ madding=false; render(); return; }
+  if(MATS.some(m=>m.name===name)){ alert('已经有同名耗材了'); return; }
+  MATS.push({name, cycle:(isNaN(cyc)?null:cyc), label:(isNaN(cyc)?'自定义':'自定义' )});
+  madding=false; pushMats(); render();
+  if(navigator.vibrate) navigator.vibrate(10);
+}
+
 function render(){
   const now = new Date();
   const p = DATA.find(x=>x.id===active);
@@ -497,15 +583,17 @@ function render(){
     </div>`;
 
   renderPrev(p, now);
+  document.getElementById('editbar').innerHTML = editRow();
 
   document.getElementById('list').innerHTML = p.items.map((t,i)=>{
     const done = !!dm[t];
     const when = done ? new Date(dm[t]) : null;
     let meta = `<span class="tag">${p.name}</span><span>${p.win}</span>`;
     if(done && when) meta += `<span class="doneat">${when.getMonth()+1}/${when.getDate()} 完成</span>`;
-    return `<div class="item ${done?'done':''}" data-i="${i}">
+    return `<div class="item ${done?'done':''}${mgr?' mgr':''}" data-i="${i}">
       <div class="box"><svg viewBox="0 0 16 16" fill="none"><path d="M3 8.5l3.2 3.2L13 5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
       <div class="body"><div class="txt">${t}</div><div class="meta">${meta}</div></div>
+      ${mgr?`<button class="del" data-del="${i}" aria-label="删除">×</button>`:''}
     </div>`;
   }).join('');
 
@@ -547,6 +635,10 @@ function applyOp(d, op){
   }else if(op.k==='mat'){
     d.mat = d.mat || {};
     d.mat[op.name] = Object.assign({}, d.mat[op.name], op.patch);
+  }else if(op.k==='items'){
+    d.items = op.list;                 /* 任务清单整表替换 */
+  }else if(op.k==='mats'){
+    d.mats = op.list;                  /* 耗材清单整表替换 */
   }
 }
 function localApply(op){ applyOp(DB, op); save(); }
@@ -640,15 +732,49 @@ document.getElementById('tabs').addEventListener('click', e=>{
 });
 
 document.getElementById('list').addEventListener('click', e=>{
+  const p = DATA.find(x=>x.id===active); if(!p) return;
+
+  const act = e.target.closest('[data-act]');
+  if(act){
+    const a = act.dataset.act;
+    if(a==='add'){ adding=true; mgr=false; render();
+      const el=document.getElementById('newInput'); if(el) el.focus(); return; }
+    if(a==='cancel'){ adding=false; render(); return; }
+    if(a==='mgr'){ mgr=!mgr; adding=false; render(); return; }
+    if(a==='ok'){ commitNew(p); return; }
+  }
+
+  const del = e.target.closest('.del');
+  if(del){
+    const i = +del.dataset.del;
+    if(confirm('删除「'+p.items[i]+'」？')){
+      p.items.splice(i,1); pushItems(); render();
+    }
+    return;
+  }
+
   const row = e.target.closest('.item'); if(!row) return;
-  const p = DATA.find(x=>x.id===active);
-  const t = p.items[+row.dataset.i];
+  const i = +row.dataset.i, t = p.items[i];
+
+  if(mgr){                                   /* 管理态：点条目 = 改名 */
+    const v = prompt('修改任务名称（改名后原来的完成记录不再对应）', t);
+    if(v && v.trim() && v.trim()!==t){ p.items[i]=v.trim(); pushItems(); render(); }
+    return;
+  }
+
   const pk = pkey(active);
   const cur = (DB.done[pk] || {})[t];
   const op = { k:'cell', pk, item:t, on: cur?0:1, t:Date.now() };
   localApply(op); queueOp(op);
   if(navigator.vibrate) navigator.vibrate(8);
   render();
+});
+
+document.getElementById('list').addEventListener('keydown', e=>{
+  if(e.key==='Enter' && e.target.classList.contains('newinput')){
+    e.preventDefault();
+    const p = DATA.find(x=>x.id===active); if(p) commitNew(p);
+  }
 });
 
 document.getElementById('prevwrap').addEventListener('click', e=>{
@@ -665,12 +791,38 @@ document.getElementById('prevwrap').addEventListener('click', e=>{
 });
 
 document.getElementById('matwrap').addEventListener('click', e=>{
+  const act = e.target.closest('[data-mact]');
+  if(act){
+    const a = act.dataset.mact;
+    if(a==='add'){ madding=true; mmgr=false; render();
+      const el=document.getElementById('newMatName'); if(el) el.focus(); return; }
+    if(a==='cancel'){ madding=false; render(); return; }
+    if(a==='mgr'){ mmgr=!mmgr; madding=false; render(); return; }
+    if(a==='ok'){ commitNewMat(); return; }
+  }
+
+  const mdel = e.target.closest('.mdel');
+  if(mdel){
+    const name = mdel.dataset.mdel;
+    if(confirm('删除耗材「'+name+'」？')){
+      const i = MATS.findIndex(m=>m.name===name);
+      if(i>=0){ MATS.splice(i,1); pushMats(); render(); }
+    }
+    return;
+  }
+
   const btn = e.target.closest('.quick'); if(!btn) return;
   const card = btn.closest('.mcard'); const name = card.dataset.name;
   const op = { k:'mat', name, patch:{ last: ymd(new Date()) } };
   localApply(op); queueOp(op);
   if(navigator.vibrate) navigator.vibrate(12);
   render();
+});
+
+document.getElementById('matwrap').addEventListener('keydown', e=>{
+  if(e.key==='Enter' && (e.target.classList.contains('newinput')||e.target.classList.contains('newnum'))){
+    e.preventDefault(); commitNewMat();
+  }
 });
 
 document.getElementById('matwrap').addEventListener('change', e=>{
@@ -725,6 +877,7 @@ document.getElementById('saveTok').addEventListener('click', async ()=>{
   await flush();
 });
 
+applyCloud();
 render();
 paintSync();
 if(TOKEN) pull();
