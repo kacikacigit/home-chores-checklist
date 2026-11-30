@@ -230,12 +230,22 @@ function monday(d){
   x.setDate(x.getDate() - ((x.getDay()+6)%7));
   return x;
 }
-const ANCHOR = monday(new Date(2026,0,5));
+/* 起算日：2026-12-01（周二）。「周」「两周」从这天起滚动，不再跟随自然周 */
+const D0 = new Date(2026,11,1); D0.setHours(0,0,0,0);
+const D0TXT = (D0.getMonth()+1)+'/'+D0.getDate();
+const dd = (a,b)=> Math.round((a-b)/864e5);
+const blockIdx = (len, now)=>{ const t=new Date(now); t.setHours(0,0,0,0); return Math.floor(dd(t,D0)/len); };
+/* 从 start 起（含当天）的第一个周三 */
+function firstWed(start){
+  const d = new Date(start);
+  d.setDate(d.getDate() + ((3 - d.getDay() + 7) % 7));
+  return d;
+}
 
 function pkey(id, now=new Date()){
   switch(id){
-    case 'week':   return 'W'+ymd(monday(now));
-    case 'biweek': return 'B'+Math.floor(Math.round((monday(now)-ANCHOR)/864e5)/14);
+    case 'week':   return dd(new Date(now).setHours(0,0,0,0), D0) < 0 ? 'PRE-week'   : 'W'+blockIdx(7, now);
+    case 'biweek': return dd(new Date(now).setHours(0,0,0,0), D0) < 0 ? 'PRE-biweek' : 'B'+blockIdx(14, now);
     case 'month':  return 'M'+now.getFullYear()+'-'+pad(now.getMonth()+1);
     case 'quarter':return 'Q'+now.getFullYear()+'-'+(Math.floor(now.getMonth()/3)+1);
     case 'half':   return 'H'+now.getFullYear()+'-'+(now.getMonth()<6?1:2);
@@ -248,15 +258,14 @@ function pkey(id, now=new Date()){
 function deadlineInfo(p, now=new Date()){
   const t = new Date(now); t.setHours(0,0,0,0);
   if(p.id==='week' || p.id==='biweek'){
-    // 周：从本周一算；双周：从双周块的第一天（锚点 + n*14）算，不能用本周一
-    let base = monday(t);
-    if(p.id==='biweek'){
-      const idx = Math.floor(Math.round((monday(t) - ANCHOR)/864e5)/14);
-      base = new Date(ANCHOR); base.setDate(base.getDate() + idx*14);
-    }
-    const wed = new Date(base); wed.setDate(base.getDate() + (p.id==='week'?2:9));
+    if(t < D0) return {left:null, pre:true, base:null, due:null, text:''};
+    const len = p.id==='week' ? 7 : 14;
+    const base = new Date(D0); base.setDate(base.getDate() + blockIdx(len, now)*len);
+    const wed = firstWed(base);
+    if(p.id==='biweek') wed.setDate(wed.getDate() + 7);   // 双周取块内第 2 个周三，留出执行时间
     const left = Math.ceil((wed - t)/864e5);
-    return {left, text:(left>=0?'还剩 '+left+' 天':'已超期 '+(-left)+' 天'), late:left<0, base, due:wed};
+    return {left, pre:false, base, due:wed,
+            text:(left>=0?'还剩 '+left+' 天':'已超期 '+(-left)+' 天'), late:left<0};
   }
   if(p.id==='month'){
     const d = new Date(t.getFullYear(), t.getMonth(), 1);
@@ -373,7 +382,7 @@ function render(){
       <span>表里没归入频次，暂放这里；想归到某一档随时说。</span></div>`;
   }else{
     document.getElementById('hint').innerHTML = `<div class="hint ${dl.late?'warn':''}"><span class="dot"></span>
-      <span><b>${p.name}</b> · ${p.win}${dl.left===null?'':' · '+dl.text}</span></div>`;
+      <span><b>${p.name}</b> · ${p.win}${dl.pre?' · '+D0TXT+' 开始第一轮':(dl.left===null?'':' · '+dl.text)}</span></div>`;
   }
 
   document.getElementById('list').innerHTML = p.items.map((t,i)=>{
