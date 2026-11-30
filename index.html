@@ -146,15 +146,18 @@
 const DATA = [
   { id:'week', name:'周', win:'周三前', items:[
     '清洁追觅',
-    '卫生间马桶刷洗消毒',
-    '洗手台与镜面擦拭',
-    '浴室地漏清理毛发',
+    '卫生间马桶清洁',
+    '洗手台清洁',
+    '浴室地漏清理毛发+刷洗',
     '绿植养护',
-    '入户门外清洁'
+    '入户门外清洁',
+    '水杯深度清洁',
+    '化妆粉扑清洁',
+    '物品归位'
   ]},
   { id:'biweek', name:'两周', win:'周三前', items:[
     '洗地机全屋清洁，并清洁洗地机',
-    '浴室瓷砖与缝隙刷洗',
+    '主卫瓷砖与缝隙刷洗',
     '厨房抹布更换',
     '前置过滤器自动冲洗'
   ]},
@@ -162,28 +165,30 @@ const DATA = [
     '除浮灰：屋内及阳台',
     '更换床单被罩',
     '各洗衣机筒自洁',
-    '水龙头与花洒除垢',
-    '蒸烤箱内腔去油除味',
-    '全屋垃圾桶清洁'
+    '水池、水龙头、花洒、镜面除垢（柠檬酸）',
+    '蒸烤箱内腔全面清洁',
+    '全屋垃圾桶清洁',
+    '化妆刷清洁',
+    '次卫瓷砖与缝隙刷洗'
   ]},
   { id:'quarter', name:'季度', win:'休息日', items:[
     '床垫翻转与吸尘除螨',
     '床底与家具底部除尘',
     '抽油烟油网深洗',
     '冰箱内部清理过期食材',
-    '各设备照片整理收纳'
+    '各设备照片整理收纳',
+    '各洗衣机内筒拆洗清洁'
   ]},
-  { id:'half', name:'半年', win:'6月休息日', items:[
+  { id:'half', name:'半年', win:'6月/12月休息日', items:[
     '全屋大扫除，含天花墙角',
     '抽屉收纳整理',
     '家庭常备药品检查更换',
     '生活物资购买清单',
     '空调外壳及滤网拆下清洗',
     '沙发套拆洗',
-    '衣物、包、鞋子分类整理收纳',
-    '厨房橱柜内部彻底擦洗'
+    '衣物、包、鞋子分类整理收纳'
   ]},
-  { id:'year', name:'一年', win:'年前休息日', items:[
+  { id:'year', name:'一年', win:'12月休息日', items:[
     '年度大扫除',
     '阳台玻璃与窗轨清洁',
     '窗帘拆洗并晾晒',
@@ -192,11 +197,12 @@ const DATA = [
     '净水器滤芯检查更换（上3下6）',
     '实木家具打蜡上光保养',
     '墙面污渍修补与刷新',
-    '空调深度保养与加氟检查',
+    '厨房橱柜内部彻底擦洗',
     '热水器清洗除垢与安检',
     '燃气管道与灶具安全检测',
     '全屋电路与插座安全检查',
-    '烟雾报警器与灭火器检测'
+    '烟雾报警器与灭火器检测',
+    '空调深度保养与加氟检查'
   ]},
   { id:'unknown', name:'待定', win:'未归入频次', items:[
     '冰箱背部与冷凝管除尘'
@@ -209,6 +215,7 @@ const MATS = [
   { name:'追觅换拖布',      cycle:90,  label:'1~3个月' },
   { name:'追觅换尘袋',      cycle:100, label:'100天左右' },
   { name:'石头换拖布',      cycle:90,  label:'3个月' },
+  { name:'石头换除臭模块',  cycle:90,  label:'3个月' },
   { name:'追觅换边刷',      cycle:180, label:'3~6个月' },
   { name:'追觅换尘盒滤网',  cycle:null,label:'表里未写周期' },
   { name:'石头换滤网',      cycle:null,label:'表里未写周期' }
@@ -250,7 +257,7 @@ function deadlineInfo(p, now=new Date()){
     const d = new Date(t.getFullYear(), t.getMonth(), 1);
     while(d.getDay()===0 || d.getDay()===6) d.setDate(d.getDate()+1);
     const left = Math.ceil((d - t)/864e5);
-    return {left, text:(left>=0?'第一个工作日还剩 '+left+' 天':'已过 '+(-left)+' 天'), late:left<0};
+    return {left, text:(left>=0?'第一个工作日还剩 '+left+' 天':'本月首个工作日已过'), late:left<0};
   }
   return {left:null, text:p.win, late:false};
 }
@@ -358,10 +365,10 @@ function render(){
 
   if(p.id==='unknown'){
     document.getElementById('hint').innerHTML = `<div class="hint"><span class="dot"></span>
-      <span>这 1 项你确认过不归频次，就固定放这里；哪天定了告诉我，我帮你挪过去。</span></div>`;
+      <span>表里没归入频次，暂放这里；想归到某一档随时说。</span></div>`;
   }else{
     document.getElementById('hint').innerHTML = `<div class="hint ${dl.late?'warn':''}"><span class="dot"></span>
-      <span><b>${p.name}</b> · ${p.win} · ${dl.text}</span></div>`;
+      <span><b>${p.name}</b> · ${p.win}${dl.left===null?'':' · '+dl.text}</span></div>`;
   }
 
   document.getElementById('list').innerHTML = p.items.map((t,i)=>{
