@@ -230,6 +230,7 @@ function monday(d){
 }
 /* 起算日：2026-11-30（周一）。「两周」从这天起每 14 天一块 */
 const D0 = new Date(2026,10,30); D0.setHours(0,0,0,0);
+const MONTH_D0 = new Date(2026,11,1); MONTH_D0.setHours(0,0,0,0);   /* 月：首轮从 2026-12-01 起 */
 const dd = (a,b)=> Math.round((a-b)/864e5);
 const blockIdx = (len, now)=>{ const t=new Date(now); t.setHours(0,0,0,0); return Math.floor(dd(t,D0)/len); };
 /* 数字日期：20261202 */
@@ -252,7 +253,11 @@ function pkey(id, now=new Date()){
   switch(id){
     case 'week':   return 'W'+ymd(monday(now));
     case 'biweek': return 'B'+blockIdx(14, now);
-    case 'month':  return 'M'+now.getFullYear()+'-'+pad(now.getMonth()+1);
+    case 'month': {
+      let b = new Date(now.getFullYear(), now.getMonth(), 1);
+      if(b < MONTH_D0) b = new Date(MONTH_D0);
+      return 'M'+b.getFullYear()+'-'+pad(b.getMonth()+1);
+    }
     case 'quarter':return 'Q'+now.getFullYear()+'-'+(Math.floor(now.getMonth()/3)+1);
     case 'half':   return 'H'+now.getFullYear()+'-'+(now.getMonth()<6?1:2);
     case 'year':   return 'Y'+now.getFullYear();
@@ -275,10 +280,11 @@ function periodInfo(p, now=new Date()){
     end = new Date(start); end.setDate(start.getDate()+13);
     advice = firstWed(start);
     adviceText = '建议周三前 ';
-  }else if(p.id==='month'){                /* 自然月 */
+  }else if(p.id==='month'){                /* 自然月；首轮从 2026-12-01 起 */
     start = new Date(t.getFullYear(), t.getMonth(), 1);
-    end = new Date(t.getFullYear(), t.getMonth()+1, 0);
-    advice = firstFullWeekWed(t);
+    if(start < MONTH_D0) start = new Date(MONTH_D0);
+    end = new Date(start.getFullYear(), start.getMonth()+1, 0);
+    advice = firstFullWeekWed(start);
     adviceText = '建议第一周周三 ';
   }else if(p.id==='quarter'){              /* 自然季度 */
     const qm = Math.floor(t.getMonth()/3)*3;
