@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#2F9E8F">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="家务清单">
-<title>家务清单</title>
+<meta name="apple-mobile-web-app-title" content="安安与阿牛的家">
+<title>安安与阿牛的家务日程表～让我们的小家越来越美妙！</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   :root{
@@ -29,6 +29,9 @@
   header{padding:calc(14px + env(safe-area-inset-top)) 0 8px}
   .htop{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
   h1{font-size:23px;margin:0;letter-spacing:.5px;font-weight:700}
+  h1.brand{font-size:17px;line-height:1.5;letter-spacing:.2px;font-weight:700;
+    margin:0 0 7px;text-wrap:balance;color:#1E2A33}
+  .hleft{min-width:0}
   .date{font-size:12.5px;color:var(--muted);margin-top:3px}
   .ring{position:relative;width:62px;height:62px;flex:0 0 62px}
   .ring svg{transform:rotate(-90deg);display:block}
@@ -138,9 +141,9 @@
 <body>
 <div class="wrap">
   <header>
+    <h1 class="brand">安安与阿牛的家务日程表～让我们的小家越来越美妙！</h1>
     <div class="htop">
-      <div>
-        <h1>家务清单</h1>
+      <div class="hleft">
         <div class="date" id="dateLabel"></div>
         <button id="syncchip" class="syncchip sc-idle">☁ 云同步</button>
       </div>
