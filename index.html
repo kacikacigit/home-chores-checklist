@@ -63,10 +63,10 @@
   .panel{position:fixed;inset:0;background:rgba(20,30,40,.38);z-index:50;display:flex;
     align-items:center;justify-content:center;padding:20px}
   .panel[hidden]{display:none}
-  .pbox{background:#fff;border-radius:18px;padding:20px;width:100%;max-width:420px;box-shadow:0 10px 40px rgba(0,0,0,.2)}
-  .pbox h3{margin:0 0 8px;font-size:17px}
+  .dlg{background:#fff;border-radius:18px;padding:20px;width:100%;max-width:420px;box-shadow:0 10px 40px rgba(0,0,0,.2)}
+  .dlg h3{margin:0 0 8px;font-size:17px}
   .ptip{font-size:13px;color:#5A6B7C;margin:0 0 12px;line-height:1.5}
-  .pbox input{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 12px;
+  .dlg input{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 12px;
     font-size:14px;font-family:inherit;background:#FAFBFC}
   .phint{font-size:11.5px;color:#A0ABB6;line-height:1.5;margin:10px 0 16px}
   .prow{display:flex;gap:10px}
@@ -165,7 +165,7 @@
 </div>
 
 <div id="panel" class="panel" hidden>
-  <div class="pbox">
+  <div class="dlg">
     <h3>连接云同步</h3>
     <p class="ptip">粘贴一个只对本仓库有写权限的 GitHub token，只需在这台设备设一次。</p>
     <input id="tokinput" type="password" autocomplete="off" placeholder="github_pat_...">
