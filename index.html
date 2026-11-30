@@ -843,6 +843,39 @@ document.getElementById('matwrap').addEventListener('change', e=>{
   render();
 });
 
+document.getElementById('editbar').addEventListener('click', e=>{
+  const a = e.target.closest('[data-act]');
+  if(a && active!=='mat'){
+    const p = DATA.find(x=>x.id===active); if(!p) return;
+    const act = a.dataset.act;
+    if(act==='add'){ adding=true; mgr=false; render();
+      const el=document.getElementById('newInput'); if(el&&el.focus) el.focus(); return; }
+    if(act==='cancel'){ adding=false; render(); return; }
+    if(act==='mgr'){ mgr=!mgr; adding=false; render(); return; }
+    if(act==='ok'){ commitNew(p); return; }
+  }
+  const m = e.target.closest('[data-mact]');
+  if(m){
+    const act = m.dataset.mact;
+    if(act==='add'){ madding=true; mmgr=false; render();
+      const el=document.getElementById('newMatName'); if(el&&el.focus) el.focus(); return; }
+    if(act==='cancel'){ madding=false; render(); return; }
+    if(act==='mgr'){ mmgr=!mmgr; madding=false; render(); return; }
+    if(act==='ok'){ commitNewMat(); return; }
+  }
+});
+
+document.getElementById('editbar').addEventListener('keydown', e=>{
+  if(e.key!=='Enter') return;
+  const cls = e.target.className||'';
+  if(cls.indexOf('newnum')>=0){ e.preventDefault(); commitNewMat(); return; }
+  if(cls.indexOf('newinput')>=0){
+    e.preventDefault();
+    if(active==='mat') commitNewMat();
+    else { const p=DATA.find(x=>x.id===active); if(p) commitNew(p); }
+  }
+});
+
 document.getElementById('reset').addEventListener('click', ()=>{
   if(active==='mat'){
     if(!confirm('清空所有耗材的「上次更换」记录？')) return;
